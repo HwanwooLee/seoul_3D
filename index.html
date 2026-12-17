@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>서울 인구 급증 3D 지도</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" rel="stylesheet">
+<script src="https://unpkg.com/deck.gl@9.1.14/dist.min.js"></script>
+<script src="fallback2d.js"></script>
+<style>
+  :root {
+    --bg: #eaf2fb;
+    --ink: #13202e;
+    --muted: #5b6b7c;
+    --blue: #1e7be0;
+    --blue-dark: #0b4f9c;
+    --line: #d4e1f0;
+    --red: #e0322b;
+    --red-soft: #fff3f2;
+    --amber-bg: #fff4dc;
+    --amber-ink: #8a5a00;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: Pretendard, "Malgun Gothic", system-ui, sans-serif; overflow: hidden; }
+
+  #app { position: relative; width: 100%; height: 100%; }
+  #map { position: absolute; top: 0; bottom: 0; left: 0; right: 350px; }
+  @media (max-width: 720px) { #map { right: 0; } #panel { display: none; } header { right: 0; } }
+
+  header { position: absolute; top: 18px; left: 280px; right: 350px; text-align: center; pointer-events: none; z-index: 2; }
+  header h1 { margin: 0; font-size: clamp(20px, 2.6vw, 34px); font-weight: 800; letter-spacing: -0.02em; }
+  header h1 .pill { display: inline-block; background: var(--blue); color: #fff; padding: 0 .35em .05em;
+    border-radius: 8px; margin: 0 .15em; }
+  header p { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+
+  /* 월별 캘린더 (왼쪽 위). Tableau 에서 팀원 달력을 쓸 땐 ?ui=0 으로 숨김 */
+  #cal { position: absolute; top: 18px; left: 18px; z-index: 3; width: 252px; padding: 12px 12px 10px;
+    background: rgba(255,255,255,.82); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,.9); border-radius: 18px; box-shadow: 0 6px 18px rgba(19,32,46,.08); }
+  body.embed #cal { display: none; }
+  body.embed header { left: 0; }
+  /* ?panel=0 : 폰 목록 없이 지도만 (Tableau 대시보드에 넣을 때) */
+  body.nopanel #map, body.nopanel header { right: 0; }
+  body.nopanel #panel, body.nopanel #pop { display: none !important; }
+  #cal .ch { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  #cal .ch b { font-size: 15px; font-weight: 800; }
+  #cal .ch button { border: 0; background: var(--bg); width: 28px; height: 28px; border-radius: 50%; cursor: pointer;
+    font-size: 15px; color: var(--ink); }
+  #cal .ch button:hover:not(:disabled) { background: #d4e4f6; }
+  #cal .ch button:disabled { opacity: .3; cursor: default; }
+  #cal .grid7 { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+  #cal .wd { font-size: 10.5px; text-align: center; color: var(--muted); font-weight: 700; padding-bottom: 2px; }
+  #cal .wd.sun { color: #d0453e; } #cal .wd.sat { color: #2f6fc0; }
+  #cal .d { position: relative; height: 30px; border: 0; border-radius: 9px; background: transparent; font: inherit;
+    font-size: 12.5px; color: var(--ink); cursor: pointer; padding: 0; }
+  #cal .d:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(--blue); }
+  #cal .d:disabled { color: #c3ccd6; cursor: default; }
+  #cal .d.sun, #cal .d.hol { color: #d0453e; }
+  #cal .d.sp1 { background: #cfe2f8; }
+  #cal .d.sp2 { background: #8dbcef; }
+  #cal .d.sp3 { background: var(--blue-dark); color: #fff; font-weight: 700; }
+  #cal .d.on { box-shadow: 0 0 0 2px var(--red); font-weight: 800; }
+  #cal .d.sp3.on { background: var(--red); }
+  #cal .d .dot { position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; opacity: .7; }
+  #cal .cl { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 10.5px; color: var(--muted); }
+  #cal .cl i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 3px; }
+  #cal .cday { margin-top: 6px; font-size: 11.5px; color: var(--ink); line-height: 1.4; min-height: 16px; }
+
+  /* 오른쪽 패널 (휴대폰 모양) */
+  #panel { position: absolute; right: 26px; top: 50%; transform: translateY(-46%); width: 304px; z-index: 2; }
+  #panel .title { text-align: center; font-weight: 800; font-size: 15px; margin-bottom: 10px; }
+  #panel .title b { color: var(--blue); }
+  .phone { background: #1b1f24; border-radius: 38px; padding: 10px; box-shadow: 0 18px 40px rgba(19,32,46,.25); }
+  .screen { background: #fff; border-radius: 30px; overflow: hidden; height: min(600px, 74vh); display: flex; flex-direction: column; }
+  .status { display: flex; justify-content: space-between; align-items: center; padding: 12px 22px 4px; font-size: 12px; font-weight: 700; }
+  .status .notch { width: 70px; height: 20px; background: #1b1f24; border-radius: 12px; }
+  .ph-head { padding: 8px 16px 10px; border-bottom: 1px solid #edf1f5; }
+  .ph-head .t { font-weight: 800; font-size: 16px; }
+  .ph-head .s { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .kpis { display: flex; gap: 6px; margin-top: 8px; }
+  .kpi { flex: 1; background: var(--bg); border-radius: 8px; padding: 6px 8px; }
+  .kpi .v { font-weight: 800; font-size: 15px; }
+  .kpi .l { font-size: 10.5px; color: var(--muted); }
+  .list { overflow-y: auto; flex: 1; scroll-behavior: smooth; }
+
+  .item { display: flex; gap: 10px; padding: 11px 14px 11px 12px; border-bottom: 1px solid #f0f3f6; cursor: pointer;
+    border-left: 4px solid transparent; transition: background .15s; }
+  .item:hover { background: #f5f9fe; }
+  .rank { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--bg); color: var(--blue-dark);
+    font-weight: 800; font-size: 13px; display: grid; place-items: center; }
+  .item.big .rank { background: var(--blue); color: #fff; }
+  .item .body { min-width: 0; flex: 1; }
+  .item .nm { font-weight: 700; font-size: 14px; }
+  .item .sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+  .item .inc { font-size: 12.5px; color: var(--blue); font-weight: 800; margin-top: 5px; }
+
+  /* 근거 행사 */
+  .why { margin-top: 6px; background: #f6f8fb; border-radius: 8px; padding: 7px 9px; }
+  .why .lbl { font-size: 10.5px; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+  .why .evn { font-size: 13px; font-weight: 700; line-height: 1.35; margin-top: 2px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .why .meta { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+  .why.ref { background: #fbf8f1; }
+  .why.none .evn { color: #8795a3; font-weight: 600; }
+  .tag { display: inline-block; font-size: 10px; font-weight: 700; border-radius: 4px; padding: 1px 5px; margin-right: 4px; vertical-align: 1px; }
+  .tag.type { background: var(--amber-bg); color: var(--amber-ink); }
+  .tag.ok { background: #e3f4e8; color: #1f7a3a; }
+  .tag.ref { background: #eef1f5; color: #5b6b7c; }
+  .more { display: none; margin-top: 6px; }
+  .more .ev2 { border-top: 1px dashed #e2e8ef; padding-top: 6px; margin-top: 6px; }
+  .more .ev2 .evn { font-size: 12.5px; -webkit-line-clamp: 3; }
+  .more .sec { font-size: 10.5px; font-weight: 700; color: var(--muted); margin-top: 8px; }
+
+  /* 선택(빨간 하이라이트) */
+  .item.sel { background: var(--red-soft); border-left-color: var(--red); }
+  .item.sel .nm, .item.sel .inc { color: var(--red); }
+  .item.sel .rank { background: var(--red); color: #fff; }
+  .item.sel .why { background: #fff; box-shadow: inset 0 0 0 1px #f6cfcc; }
+  .item.sel .more { display: block; }
+
+  .empty { padding: 30px 18px; color: var(--muted); font-size: 13px; text-align: center; line-height: 1.6; }
+  .hint { padding: 7px 14px; font-size: 11px; color: var(--muted); background: #fafcfe; border-bottom: 1px solid #f0f3f6; }
+
+  /* 범례 */
+  #legend { position: absolute; left: 24px; bottom: 22px; z-index: 2; font-size: 12px; color: var(--muted); }
+  #legend .row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  #legend .ramp { display: flex; }
+  #legend .ramp span { width: 18px; height: 10px; }
+  #legend .bar { width: 9px; height: 18px; background: linear-gradient(90deg, #1e7be0 0 60%, #0b4f9c 60%); }
+  #legend .bar.big { background: linear-gradient(90deg, #0b4f9c 0 60%, #06325f 60%); height: 26px; }
+  #legend .bar.red { background: linear-gradient(90deg, #e0322b 0 60%, #a71d17 60%); }
+  #note { position: absolute; left: calc(50% - 175px); bottom: 22px; transform: translateX(-50%); z-index: 2; font-size: 12px;
+    color: var(--amber-ink); background: var(--amber-bg); border-radius: 8px; padding: 6px 10px; display: none; max-width: 520px; }
+
+
+  /* 지도 위 말풍선 */
+  #pop { position: absolute; z-index: 6; width: 290px; display: none;
+    background: rgba(255, 255, 255, 0.78); -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2);
+    border: 1px solid rgba(255, 255, 255, 0.9); border-radius: 22px;
+    box-shadow: 0 8px 24px rgba(19, 32, 46, 0.10); --ay: 30px; }
+  #pop::after { content: ''; position: absolute; top: calc(var(--ay) - 8px); right: -8px; width: 16px; height: 16px;
+    background: rgba(255, 255, 255, 0.78); border-right: 1px solid rgba(255,255,255,.9); border-top: 1px solid rgba(255,255,255,.9);
+    transform: rotate(45deg); border-radius: 0 4px 0 0; }
+  #pop .pclose { position: absolute; right: 8px; top: 6px; border: 0; background: none; font-size: 20px;
+    color: #8795a3; cursor: pointer; line-height: 1; padding: 2px 6px; }
+  #pop .pclose:hover { color: var(--ink); }
+  #pop .phead { padding: 14px 18px 10px; border-bottom: 1px solid rgba(19,32,46,.08); }
+  #pop .plevel { font-size: 10.5px; font-weight: 800; color: var(--blue); background: var(--bg); border-radius: 4px; padding: 1px 6px; }
+  #pop .plevel.big { color: #fff; background: var(--blue-dark); }
+  #pop .pname { font-size: 17px; font-weight: 800; color: var(--red); margin-top: 6px; }
+  #pop .pinc { font-size: 22px; font-weight: 800; color: var(--red); letter-spacing: -0.02em; }
+  #pop .pstat { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  #pop .pbody { padding: 2px 18px 16px; overflow-y: auto; max-height: 330px; }
+  #pop .psec { font-size: 11px; font-weight: 800; color: var(--muted); margin: 10px 0 4px; }
+  #pop .pev { padding: 7px 0; border-bottom: 1px dashed rgba(19,32,46,.12); }
+  #pop .pev:last-child { border-bottom: 0; }
+  #pop .pevn { font-size: 14px; font-weight: 700; line-height: 1.4; }
+  #pop .pev.ref .pevn { font-size: 13px; font-weight: 600; color: #34414e; }
+  #pop .pmeta { font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.5; }
+  #pop .pwhere { display: block; }
+  #pop .pnone { font-size: 13px; color: #5b6b7c; line-height: 1.5; }
+  .evbadge { display: inline-block; font-size: 10px; font-weight: 700; background: var(--amber-bg); color: var(--amber-ink);
+    border-radius: 4px; padding: 1px 5px; margin-left: 4px; vertical-align: 1px; }
+  .item.sel .evbadge { background: #fde2e0; color: var(--red); }
+
+  .deck-tooltip { font-family: Pretendard, "Malgun Gothic", sans-serif !important; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map"></div>
+  <div id="pop"></div>
+
+  <header>
+    <h1><span id="hDate">—</span> <span class="pill" id="hWho">서울</span> 인구 급증 지도</h1>
+    <p id="hSub">기둥: 평소보다 사람이 크게 늘어난 행정동 · 바닥: 250m 격자별 늘어난 사람 수 · 기둥이나 오른쪽 목록을 누르면 강조됩니다</p>
+  </header>
+
+  <div id="cal">
+    <div class="ch"><button id="mPrev" title="이전 달">‹</button><b id="mTitle">—</b><button id="mNext" title="다음 달">›</button></div>
+    <div class="grid7" id="calGrid"></div>
+    <div class="cl"><span><i style="background:#cfe2f8"></i>급증 1곳</span><span><i style="background:#8dbcef"></i>여러 곳</span><span><i style="background:#0b4f9c"></i>대형 급증</span></div>
+    <div class="cday" id="calDay"></div>
+  </div>
+
+  <div id="panel">
+    <div class="title">이날 <b>급증한 곳</b>과 근거 행사</div>
+    <div class="phone"><div class="screen">
+      <div class="status"><span>9:41</span><span class="notch"></span><span>▮▮▮</span></div>
+      <div class="ph-head">
+        <div class="t" id="pTitle">—</div>
+        <div class="s" id="pSub">—</div>
+        <div class="kpis">
+          <div class="kpi"><div class="v" id="kSpikes">0</div><div class="l">급증 행정동</div></div>
+          <div class="kpi"><div class="v" id="kBig">0</div><div class="l">대형 급증</div></div>
+          <div class="kpi"><div class="v" id="kTop">0</div><div class="l">최대 증가</div></div>
+        </div>
+      </div>
+      <div class="list" id="list"></div>
+    </div></div>
+  </div>
+
+  <div id="legend">
+    <div>250m 격자: 평소보다 늘어난 사람 수</div>
+    <div class="row">적음 <span class="ramp" id="ramp"></span> 많음</div>
+    <div class="row"><span class="bar"></span> 급증 &nbsp; <span class="bar big"></span> 대형 급증 &nbsp; <span class="bar red"></span> 선택한 곳 · 높이 = 증가인원 (작은 값도 보이게 제곱근 비율)</div>
+  </div>
+  <div id="note"></div>
+</div>
+
+<script>
+const {Deck, ColumnLayer, GeoJsonLayer, TextLayer, LinearInterpolator} = deck;
+
+// ---------- 설정
+const DATA = 'data/';
+const DEFAULT_DATE = '2026-09-05';
+// 기둥 높이(m) = ELEV_K × √증가인원. 모든 날짜에 같은 식 → 날짜끼리 비교 가능
+// 제곱근이라 작은 급증(1,000명 ≈ 950m)도 바닥 격자와 구분되고, 큰 급증(63,000명 ≈ 7,500m)도 화면 안에 들어옴
+const ELEV_K = 30;
+const STEPS = [               // 격자 색 단계 (늘어난 사람 수)
+  [0,    [214, 228, 243]],
+  [50,   [178, 207, 238]],
+  [150,  [135, 182, 232]],
+  [300,  [ 92, 152, 224]],
+  [700,  [ 52, 122, 210]],
+  [1500, [ 22,  86, 180]],
+  [3000, [ 10,  55, 135]],
+];
+const PILLAR = {'급증': [30, 123, 224], '대형 급증': [11, 79, 156]};
+const RED = [224, 50, 43];
+const FONT = 'Pretendard, Malgun Gothic, sans-serif';
+
+const params = new URLSearchParams(location.search);
+if (params.get('ui') === '0') document.body.classList.add('embed');
+if (params.get('panel') === '0') document.body.classList.add('nopanel');
+
+const INITIAL_VIEW = {longitude: 126.955, latitude: 37.535, zoom: 10.75, pitch: 52, bearing: -8, minZoom: 9, maxZoom: 15};
+
+let grid, dongs, gus, index, dateList = [], spikeDates = [];
+let current = null;      // 하루치 데이터
+let indexByDate = {};
+let calMonth = null;     // 캘린더에 보이는 달 'YYYY-MM'
+let items = [];          // 패널 목록 (급증 행정동, 없으면 붐빈 곳)
+let selKey = null;       // 선택한 항목
+
+// WebGL 이 없으면(Tableau Desktop 웹 칸) 2D 캔버스로 그림
+const deckgl = (!hasWebGL() || params.get('flat') === '1') ? new Flat2D(document.getElementById('map'), INITIAL_VIEW) : new Deck({
+  parent: document.getElementById('map'),
+  initialViewState: INITIAL_VIEW,
+  controller: {dragRotate: true, touchRotate: true},
+  getTooltip,
+  onClick: info => {
+    if (info.layer && (info.layer.id === 'pillars' || info.layer.id === 'sel-pillar') && info.object) select(info.object.key, true);
+    else if (!info.object) select(null);
+  },
+  getCursor: ({isHovering}) => isHovering ? 'pointer' : 'grab',
+  layers: [],
+});
+
+// ---------- 도우미
+function parseDate(s) {   // Tableau 가 넘기는 형식이 달라도 받기
+  if (!s) return null;
+  const m = String(s).match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+  return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : null;
+}
+function colorFor(v) {
+  for (let i = STEPS.length - 1; i >= 0; i--) if (v >= STEPS[i][0]) return STEPS[i][1];
+  return STEPS[0][1];
+}
+const fmt = n => n == null ? '-' : Math.round(n).toLocaleString('ko-KR');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const elevOf = inc => ELEV_K * Math.sqrt(Math.max(inc, 0));
+const cut = (s, n) => s && s.length > n ? s.slice(0, n - 1) + '…' : s;
+
+async function loadJSON(path) {
+  const r = await fetch(DATA + path);
+  if (!r.ok) throw new Error(path + ' ' + r.status);
+  return r.json();
+}
+
+async function init() {
+  [grid, dongs, gus, index] = await Promise.all([
+    loadJSON('grid.json'), loadJSON('dongs.geojson'), loadJSON('gu.geojson'), loadJSON('index.json')]);
+  dateList = index.map(d => d.date);
+  spikeDates = index.filter(d => d.spikes > 0).map(d => d.date);
+  indexByDate = Object.fromEntries(index.map(d => [d.date, d]));
+  document.getElementById('ramp').innerHTML = STEPS.map(s => `<span style="background:rgb(${s[1]})"></span>`).join('');
+  bindNav();
+  let d = parseDate(params.get('date')) || DEFAULT_DATE;
+  if (!dateList.includes(d)) d = DEFAULT_DATE;
+  await showDate(d);
+  // ?sel= : Tableau 순위에서 넘긴 동네(행정동코드 또는 '구 동' 이름)를 빨갛게 강조
+  const want = (params.get('sel') || '').replace(/\s+/g, '');
+  if (want) {
+    const it = items.find(x => x.code === want || x.name.replace(/\s+/g, '') === want || x.short === want);
+    if (it) select(it.key, true);
+  }
+}
+
+async function showDate(date) {
+  current = await loadJSON(`days/${date}.json`);
+  selKey = null;
+  items = buildItems(current);
+  calMonth = date.slice(0, 7);
+  renderCal();
+  const u = new URL(location.href); u.searchParams.set('date', date); history.replaceState(null, '', u);
+  render();
+  renderPanel();
+}
+
+// ---------- 패널 항목: 급증 행정동 = 기둥. 그날 급증 동이 없으면 격자 붐빈 곳
+function buildItems(day) {
+  if (day.dongs.length) {
+    return day.dongs.filter(d => d.lon != null).map(d => {
+      const hs = day.hotspots.filter(h => h.code === d.code);
+      return {
+        key: 'D' + d.code, kind: 'dong', code: d.code, lon: d.lon, lat: d.lat, inc: d.inc,
+        big: d.level === '대형 급증', level: d.level,
+        name: `${d.gu} ${d.name}`, short: d.name,
+        sub: [d.place, `평소의 ${d.ratio?.toFixed(2)}배`, d.level].filter(Boolean).join(' · '),
+        pop: d.pop, base: d.base, ratio: d.ratio,
+        matched: d.matched || [], nearby: d.nearby || [], place: d.place,
+        cellIdx: hs.flatMap(h => h.cellIdx || []),
+      };
+    });
+  }
+  return day.hotspots.slice(0, 8).map(h => ({
+    key: 'H' + h.id, kind: 'hs', code: h.code, lon: h.lon, lat: h.lat, inc: h.inc,
+    big: h.level === '대형 급증', level: h.level,
+    name: h.place || `${h.gu} ${h.dong}`, short: h.place || h.dong,
+    sub: `${h.gu} ${h.dong} · 격자 ${h.cells}칸 · ${h.level}`,
+    matched: h.matched || [], nearby: h.nearby || [], place: h.place, cellIdx: h.cellIdx || [],
+  }));
+}
+
+// ---------- 근거 행사 문구
+function evMeta(e) {
+  const bits = [];
+  if (e.place) bits.push(cut(e.place, 22));
+  if (e.time) bits.push(e.time);
+  if (e.start && e.end && e.start !== e.end) bits.push(`${e.start.slice(5)}~${e.end.slice(5)}`);
+  return bits.join(' · ');
+}
+function evBasis(e) {
+  let s = `<span class="tag ok">${esc(e.basis)}</span>`;
+  if (e.overlap) s += `<span class="tag ok">급증 시각과 겹침</span>`;
+  return s;
+}
+function evBlock(e, ref) {
+  const basis = ref ? `<span class="tag ref">${esc(e.basis)}</span>` : evBasis(e);
+  const meta = evMeta(e);
+  return `<div class="pev ${ref ? 'ref' : ''}">
+    <div class="pevn"><span class="tag type">${esc(e.type || '행사')}</span>${esc(e.name)}</div>
+    <div class="pmeta">${basis}${meta ? `<span class="pwhere">${esc(meta)}</span>` : ''}</div></div>`;
+}
+// 지도 위 말풍선 내용
+function popHTML(it) {
+  const day = current;
+  let body = '';
+  if (it.matched.length) {
+    body += `<div class="psec">근거 행사</div>` + it.matched.slice(0, 3).map(e => evBlock(e, false)).join('');
+  }
+  const near = it.nearby.slice(0, it.matched.length ? 2 : 3);
+  if (near.length) {
+    body += `<div class="psec">${it.matched.length ? '같은 날 주변 행사 (참고)' : '근거 행사는 없고, 같은 날 주변 행사 (참고)'}</div>`
+      + near.map(e => evBlock(e, true)).join('');
+  }
+  if (!it.matched.length && !near.length) {
+    let msg = '이날 근처에서 확인된 행사가 없습니다.';
+    if (it.place) msg = `${it.place} 일대입니다. 이 장소는 행사 일정 자료가 없습니다.`;
+    else if (day.holiday) msg = `${day.holiday}입니다. 확인된 행사는 없고 공휴일 나들이로 보입니다.`;
+    body += `<div class="psec">근거</div><div class="pnone">${esc(msg)}</div>`;
+  }
+  const stats = it.kind === 'dong'
+    ? `하루 평균 <b>${fmt(it.pop)}</b>명 · 평소 ${fmt(it.base)}명 · <b>${it.ratio?.toFixed(2)}</b>배`
+    : `${esc(it.sub)}`;
+  return `<button class="pclose" title="닫기">×</button>
+    <div class="phead"><span class="plevel ${it.big ? 'big' : ''}">${esc(it.level)}</span>
+      <div class="pname">${esc(it.name)}</div>
+      <div class="pinc">+${fmt(it.inc)}명</div>
+      <div class="pstat">${stats}</div></div>
+    <div class="pbody">${body}</div>`;
+}
+
+// 말풍선: 폰 화면의 선택한 순위 바로 왼쪽에 붙임
+function renderPop() {
+  const pop = document.getElementById('pop');
+  const it = items.find(x => x.key === selKey);
+  if (!it || !document.getElementById('panel').offsetParent) { pop.style.display = 'none'; return; }
+  pop.innerHTML = popHTML(it);
+  pop.style.display = 'block';
+  pop.querySelector('.pclose').onclick = e => { e.stopPropagation(); select(null); };
+  placePop();
+}
+function placePop() {
+  const pop = document.getElementById('pop');
+  if (pop.style.display === 'none') return;
+  const el = document.querySelector(`#list .item[data-key="${selKey}"]`);
+  const phone = document.querySelector('#panel .phone').getBoundingClientRect();
+  const app = document.getElementById('app').getBoundingClientRect();
+  const ph = pop.offsetHeight;
+  let anchorY = phone.top + 120;
+  if (el) {
+    const r = el.getBoundingClientRect();
+    const list = document.getElementById('list').getBoundingClientRect();
+    anchorY = Math.min(Math.max(r.top + 22, list.top + 10), list.bottom - 10);
+  }
+  let top = anchorY - 36;
+  top = Math.min(Math.max(top, 12), app.height - ph - 12);
+  pop.style.left = (phone.left - app.left - pop.offsetWidth - 16) + 'px';
+  pop.style.top = top + 'px';
+  pop.style.setProperty('--ay', Math.min(Math.max(anchorY - top, 22), ph - 22) + 'px');
+}
+
+// ---------- 지도 그리기
+function render() {
+  const day = current;
+  const sel = items.find(it => it.key === selKey) || null;
+
+  const valueByIdx = new Map(day.cells.map(([i, pop, base]) => [i, [pop, base]]));
+  const cellData = grid.id.map((_, i) => {
+    const v = valueByIdx.get(i);
+    return {i, pos: [grid.lon[i], grid.lat[i]], pop: v ? v[0] : null, base: v ? v[1] : null, inc: v ? v[0] - v[1] : 0};
+  });
+
+  // 기둥: 급증 행정동 항목 (붐빈 곳 목록일 때는 선택한 곳만 빨간 기둥으로)
+  const pillars = items.filter(it => it.kind === 'dong');
+  const top = pillars[0] || null;
+
+  const guSum = {};
+  day.dongs.forEach(d => { guSum[d.gu] = (guSum[d.gu] || 0) + d.inc; });
+  const guLabels = gus.features.filter(f => guSum[f.properties.gu])
+    .map(f => ({pos: [f.properties.cx, f.properties.cy], gu: f.properties.gu, sum: guSum[f.properties.gu]}));
+
+  const selCells = sel ? sel.cellIdx.map(i => ({pos: [grid.lon[i], grid.lat[i]]})) : [];
+  const selDong = sel && sel.code ? dongs.features.filter(f => f.properties.code === sel.code) : [];
+
+  // ?floor=0 : 바닥 격자는 Tableau 격자 지도가 맡으므로 웹은 기둥만
+  const noFloor = params.get('floor') === '0';
+  const layers = [
+    noFloor ? null : new ColumnLayer({
+      id: 'grid', data: cellData, diskResolution: 4, radius: 125 * Math.SQRT2 * 0.96, angle: 45,
+      extruded: false, getPosition: d => d.pos, getFillColor: d => colorFor(d.inc),
+      pickable: day.hasGrid, autoHighlight: true, highlightColor: [255, 200, 60, 200],
+      updateTriggers: {getFillColor: day.date},
+    }),
+    new GeoJsonLayer({
+      id: 'dongs', data: dongs, stroked: true, filled: false,
+      getLineColor: [255, 255, 255, 200], lineWidthMinPixels: 0.6,
+    }),
+    new GeoJsonLayer({
+      id: 'gu', data: gus, stroked: true, filled: false,
+      getLineColor: [19, 32, 46, 230], lineWidthMinPixels: 1.6,
+    }),
+    // 선택한 곳: 행정동 영역 + 붐빈 격자를 빨갛게
+    new GeoJsonLayer({
+      id: 'sel-dong', data: selDong, stroked: true, filled: true,
+      getFillColor: [224, 50, 43, 40], getLineColor: [224, 50, 43, 255], lineWidthMinPixels: 3,
+    }),
+    new ColumnLayer({
+      id: 'sel-cells', data: selCells, diskResolution: 4, radius: 125 * Math.SQRT2 * 0.96, angle: 45,
+      extruded: true, getPosition: d => d.pos, getElevation: 25, getFillColor: [224, 50, 43, 230],
+    }),
+    new ColumnLayer({
+      id: 'pillars', data: pillars, diskResolution: 4, angle: 45, radius: 380, extruded: true,
+      getPosition: d => [d.lon, d.lat], getElevation: d => elevOf(d.inc),
+      getFillColor: d => d.key === selKey ? RED
+        : [...(PILLAR[d.level] || PILLAR['급증']), sel ? 150 : 255],
+      material: {ambient: 0.55, diffuse: 0.65, shininess: 24, specularColor: [80, 120, 170]},
+      pickable: true, autoHighlight: true, highlightColor: [242, 165, 26, 255],
+      transitions: {getElevation: {duration: 600}},
+      updateTriggers: {getElevation: day.date, getFillColor: [day.date, selKey]},
+    }),
+  ].filter(Boolean);
+  if (sel && sel.kind === 'hs') {
+    layers.push(new ColumnLayer({
+      id: 'sel-pillar', data: [sel], diskResolution: 4, angle: 45, radius: 260, extruded: true,
+      getPosition: d => [d.lon, d.lat], getElevation: d => elevOf(d.inc), getFillColor: RED,
+      material: {ambient: 0.55, diffuse: 0.65}, pickable: true,
+    }));
+  }
+  layers.push(new TextLayer({
+    id: 'gu-labels', data: guLabels, characterSet: 'auto', fontFamily: FONT,
+    parameters: {depthCompare: 'always'},
+    getPosition: d => d.pos, getText: d => `${d.gu} +${fmt(d.sum)}`, getSize: 12, fontWeight: 700,
+    getColor: [19, 32, 46], background: true, getBackgroundColor: [234, 242, 251, 200], backgroundPadding: [4, 2],
+  }));
+
+  // 말풍선: 선택한 곳, 없으면 그날 1위
+  const c = sel ? null : top;
+  if (c) {
+    const ev = '';
+    const isSel = false;
+    layers.push(new TextLayer({
+      id: 'callout', data: [c], characterSet: 'auto', fontFamily: FONT, parameters: {depthCompare: 'always'},
+      getPosition: d => [d.lon, d.lat, elevOf(d.inc) + 250], getText: d => `${d.short} +${fmt(d.inc)}명${ev}`,
+      getSize: 15, fontWeight: 800, getColor: isSel ? RED : [19, 32, 46],
+      background: true, getBackgroundColor: [255, 255, 255, 248], backgroundPadding: [10, 6],
+      getBorderColor: isSel ? RED : [212, 225, 240], getBorderWidth: isSel ? 2 : 1.5, getPixelOffset: [0, -18],
+      updateTriggers: {getText: selKey, getColor: selKey},
+    }));
+  }
+  deckgl.setProps({layers});
+  renderPop();
+
+  const wd = day.weekday ? `(${day.weekday})` : '';
+  document.getElementById('hDate').textContent = `${day.date} ${wd}`;
+  const note = document.getElementById('note');
+  if (!day.hasGrid) {
+    note.textContent = '이 날짜는 250m 격자 자료가 없습니다 (격자는 2026-01-01부터). 행정동 기둥만 표시합니다.';
+    note.style.display = 'block';
+  } else note.style.display = 'none';
+}
+
+function getTooltip({object, layer}) {
+  if (!object || !layer) return null;
+  const style = {background: '#fff', color: '#13202e', borderRadius: '12px', padding: '10px 12px',
+    boxShadow: '0 6px 20px rgba(19,32,46,.18)', fontSize: '13px', lineHeight: '1.5', maxWidth: '280px'};
+  if (layer.id === 'pillars' || layer.id === 'sel-pillar') {
+    const d = object;
+    const e = d.matched[0];
+    return {style, html: `<b style="font-size:15px">${esc(d.name)}</b> <span style="color:${d.big ? '#0b4f9c' : '#1e7be0'}">${esc(d.level)}</span><br>
+      ${d.pop != null ? `하루 평균 <b>${fmt(d.pop)}</b>명 (평소 ${fmt(d.base)}명)<br>` : ''}
+      증가 <b>+${fmt(d.inc)}</b>명${d.ratio ? ` · 평소의 <b>${d.ratio.toFixed(2)}</b>배` : ''}
+      ${e ? `<br><span style="color:#8a5a00">근거 행사: ${esc(e.name)}</span>` : ''}
+      <br><span style="color:#8795a3;font-size:11.5px">누르면 근거 행사를 보여 줍니다</span>`};
+  }
+  if (layer.id === 'grid' && object.pop != null) {
+    const d = object;
+    return {style, html: `<b>250m 격자</b> ${grid.id[d.i]}<br>인구 ${fmt(d.pop)}명 (평소 ${fmt(d.base)}명)<br>증가 <b>+${fmt(d.inc)}</b>명`};
+  }
+  return null;
+}
+
+// ---------- 오른쪽 패널
+function renderPanel() {
+  const day = current;
+  const top = day.dongs[0];
+  document.getElementById('pTitle').textContent = `${+day.date.slice(5, 7)}월 ${+day.date.slice(8)}일 ${day.weekday || ''}요일`;
+  document.getElementById('pSub').textContent = [day.holiday, day.dayType].filter(Boolean).join(' · ') || '평일';
+  document.getElementById('kSpikes').textContent = day.dongs.length;
+  document.getElementById('kBig').textContent = day.dongs.filter(d => d.level === '대형 급증').length;
+  document.getElementById('kTop').textContent = top ? '+' + fmt(top.inc) : '-';
+
+  const list = document.getElementById('list');
+  if (!items.length) {
+    list.innerHTML = '<div class="empty">이날은 평소보다 크게 붐빈 곳이 없습니다.</div>';
+    return;
+  }
+  const hint = items[0].kind === 'dong'
+    ? '급증한 행정동 순위 · 누르면 지도에 근거 행사가 뜹니다'
+    : '급증한 행정동이 없어 250m 격자 붐빈 곳을 보여 줍니다';
+  list.innerHTML = `<div class="hint">${hint}</div>` + items.map((it, k) => `
+    <div class="item ${it.big ? 'big' : ''} ${it.key === selKey ? 'sel' : ''}" data-key="${it.key}">
+      <div class="rank">${k + 1}</div>
+      <div class="body">
+        <div class="nm">${esc(it.name)}</div>
+        <div class="sub">${esc(it.sub)}</div>
+        <div class="inc">+${fmt(it.inc)}명 ${it.matched.length ? `<span class="evbadge">행사 ${it.matched.length}</span>` : ''}</div>
+      </div>
+    </div>`).join('');
+  list.querySelectorAll('.item').forEach(el => el.addEventListener('click', () => {
+    select(el.dataset.key === selKey ? null : el.dataset.key, false);
+  }));
+}
+
+function select(key, fromMap) {
+  selKey = key;
+  render();
+  document.querySelectorAll('#list .item').forEach(el => el.classList.toggle('sel', el.dataset.key === key));
+  const it = items.find(x => x.key === key);
+  if (!it) return;
+  const el = document.querySelector(`#list .item[data-key="${key}"]`);
+  if (el) el.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  setTimeout(placePop, 350);
+  if (!fromMap) flyTo(it.lon, it.lat);
+}
+
+function flyTo(lon, lat) {
+  deckgl.setProps({initialViewState: {...INITIAL_VIEW, longitude: lon + 0.004, latitude: lat + 0.006, zoom: 11.9,
+    transitionDuration: 900, transitionInterpolator: new LinearInterpolator(['longitude', 'latitude', 'zoom'])}});
+}
+
+// ---------- 월별 캘린더
+function renderCal() {
+  const months = [...new Set(dateList.map(d => d.slice(0, 7)))];
+  const mi = months.indexOf(calMonth);
+  const [y, m] = calMonth.split('-').map(Number);
+  document.getElementById('mTitle').textContent = `${y}년 ${m}월`;
+  document.getElementById('mPrev').disabled = mi <= 0;
+  document.getElementById('mNext').disabled = mi >= months.length - 1;
+  const first = new Date(y, m - 1, 1).getDay();
+  const last = new Date(y, m, 0).getDate();
+  let html = ['일', '월', '화', '수', '목', '금', '토']
+    .map((w, i) => `<div class="wd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</div>`).join('');
+  for (let i = 0; i < first; i++) html += '<div></div>';
+  for (let d = 1; d <= last; d++) {
+    const ds = `${calMonth}-${String(d).padStart(2, '0')}`;
+    const info = indexByDate[ds];
+    const cls = ['d'];
+    if ((first + d - 1) % 7 === 0) cls.push('sun');
+    if (info && info.holiday) cls.push('hol');
+    if (info && info.big) cls.push('sp3');
+    else if (info && info.spikes > 1) cls.push('sp2');
+    else if (info && info.spikes === 1) cls.push('sp1');
+    if (current && ds === current.date) cls.push('on');
+    const tip = !info ? '자료 없음'
+      : info.spikes ? `${info.holiday ? info.holiday + ' · ' : ''}급증 ${info.spikes}곳 · 1위 ${info.top.name} +${fmt(info.top.inc)}명`
+      : `${info.holiday ? info.holiday + ' · ' : ''}급증 없음`;
+    html += `<button class="${cls.join(' ')}" data-d="${ds}" title="${esc(tip)}" ${info ? '' : 'disabled'}>${d}</button>`;
+  }
+  const g = document.getElementById('calGrid');
+  g.innerHTML = html;
+  g.querySelectorAll('button.d:not(:disabled)').forEach(b => b.onclick = () => showDate(b.dataset.d));
+  const info = current && indexByDate[current.date];
+  document.getElementById('calDay').innerHTML = info
+    ? `<b>${+current.date.slice(5, 7)}월 ${+current.date.slice(8)}일</b> ` + (info.spikes
+        ? `급증 ${info.spikes}곳${info.big ? ` (대형 ${info.big})` : ''} · 1위 ${esc(info.top.name)}`
+        : '평소보다 크게 붐빈 동 없음')
+    : '';
+}
+
+function bindNav() {
+  const months = () => [...new Set(dateList.map(d => d.slice(0, 7)))];
+  const moveMonth = k => {
+    const ms = months(); const i = ms.indexOf(calMonth) + k;
+    if (i >= 0 && i < ms.length) { calMonth = ms[i]; renderCal(); }
+  };
+  document.getElementById('mPrev').onclick = () => moveMonth(-1);
+  document.getElementById('mNext').onclick = () => moveMonth(1);
+  const step = (arr, dir) => {
+    const cur = current.date;
+    if (dir > 0) return arr.find(d => d > cur);
+    for (let i = arr.length - 1; i >= 0; i--) if (arr[i] < cur) return arr[i];
+  };
+  const go = d => d && showDate(d);
+  window.addEventListener('message', e => {    // 다른 페이지가 postMessage 로 날짜를 보낼 때
+    const d = parseDate(e.data && (e.data.date || e.data));
+    if (d && dateList.includes(d)) showDate(d);
+  });
+  window.addEventListener('resize', () => placePop());
+  document.getElementById('list').addEventListener('scroll', () => placePop());
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.key === 'ArrowRight') go(step(spikeDates, 1));   // 다음 급증일
+    if (e.key === 'ArrowLeft') go(step(spikeDates, -1));   // 이전 급증일
+    if (e.key === 'Escape') { select(null); deckgl.setProps({initialViewState: {...INITIAL_VIEW, transitionDuration: 700}}); }
+  });
+}
+
+init().catch(err => {
+  const note = document.getElementById('note');
+  note.textContent = location.protocol === 'file:'
+    ? 'index.html 을 직접 열면 브라우저가 데이터 불러오기를 막습니다. 같은 폴더의 "지도_열기.bat" 을 더블클릭해서 여세요.'
+    : '데이터를 불러오지 못했습니다: ' + err.message;
+  note.style.display = 'block';
+  console.error(err);
+});
+</script>
+</body>
+</html>
