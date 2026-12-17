@@ -475,7 +475,7 @@ function render() {
     new ColumnLayer({
       id: 'pillars', data: pillars, diskResolution: 4, angle: 45, radius: 380, extruded: true,
       // window.__growT : 달력책 연출에서 기둥이 순위 순서대로 솟아오르는 진행값 (없으면 다 솟은 상태)
-      getPosition: d => [d.lon, d.lat], getElevation: (d, {index}) => elevOf(d.inc) * growOf(index),
+      getPosition: d => [d.lon, d.lat], getElevation: (d, info) => elevOf(d.inc) * growOf(info ? info.index : 0),   // 평면 그림(fallback2d)은 info 없이 부름
       getFillColor: d => d.key === selKey ? RED
         : [...(PILLAR[d.level] || PILLAR['급증']), sel ? 150 : 255],
       material: {ambient: 0.55, diffuse: 0.65, shininess: 24, specularColor: [80, 120, 170]},
