@@ -1,11 +1,15 @@
-// 달력책 오프닝 연출 (?intro=1 일 때만). 발표 시연용.
+// 달력책 오프닝 연출. 주소만 열거나 ?intro=1 일 때. 발표 시연용.
 // 흐름: 표지 → 펼치기(1월) → 페이지 넘기기 → 날짜 클릭
 //       → 달력이 왼쪽 위로 작아짐 → 종이 위에 서울 윤곽이 그려짐 → 지도가 일어섬(3D)
 //       → 기둥이 순위 순서대로 솟음 → 폰이 들어오며 알림 → 1위 동으로 카메라 이동
 // index.html 의 전역(index, indexByDate, gus, showDate, render, select, items, deckgl, INITIAL_VIEW)을 쓴다.
 (function () {
   const P = new URLSearchParams(location.search);
-  if (P.get('intro') !== '1' || P.get('ui') === '0') return;
+  // 켜지는 경우: 주소만 열었을 때(옵션 없음) 또는 ?intro=1. 끄기: ?intro=0
+  // Tableau 대시보드 칸(ui=0)이나 날짜를 지정해 연 주소(date=, sel=)에서는 켜지지 않음
+  const on = P.get('intro') === '1' ||
+    (P.get('intro') !== '0' && P.get('ui') !== '0' && !P.has('date') && !P.has('sel'));
+  if (!on || P.get('ui') === '0') return;
 
   const MONTHS = ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
                   '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'];

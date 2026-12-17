@@ -311,7 +311,10 @@ async function showDate(date) {
   items = buildItems(current);
   calMonth = date.slice(0, 7);
   renderCal();
-  const u = new URL(location.href); u.searchParams.set('date', date); history.replaceState(null, '', u);
+  // 달력책 연출 중에는 주소에 날짜를 붙이지 않음 (새로고침해도 달력책부터 다시 시작)
+  if (!document.body.classList.contains('intro-mode')) {
+    const u = new URL(location.href); u.searchParams.set('date', date); history.replaceState(null, '', u);
+  }
   render();
   renderPanel();
 }
@@ -666,7 +669,7 @@ const appReady = init().catch(err => {
   console.error(err);
 });
 </script>
-<!-- ?intro=1 : 달력책 오프닝 연출 (발표 시연용). Tableau 대시보드 칸에서는 켜지지 않음 -->
+<!-- 달력책 오프닝 연출: 주소만 열거나 ?intro=1 일 때 (?intro=0 으로 끔). Tableau 대시보드 칸(ui=0)에서는 켜지지 않음 -->
 <script src="intro.js"></script>
 </body>
 </html>
