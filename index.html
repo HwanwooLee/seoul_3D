@@ -575,7 +575,7 @@ function select(key, fromMap) {
   const el = document.querySelector(`#list .item[data-key="${key}"]`);
   if (el) el.scrollIntoView({block: 'nearest', behavior: 'smooth'});
   setTimeout(placePop, 350);
-  if (!fromMap) flyTo(it.lon, it.lat);
+  flyTo(it.lon, it.lat);   // 목록·지도 막대 어느 쪽을 눌러도 그 막대로 카메라 이동
 }
 
 function flyTo(lon, lat) {
