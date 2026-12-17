@@ -273,6 +273,12 @@ const fmt = n => n == null ? '-' : Math.round(n).toLocaleString('ko-KR');
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const elevOf = inc => ELEV_K * Math.sqrt(Math.max(inc, 0));
 const cut = (s, n) => s && s.length > n ? s.slice(0, n - 1) + '…' : s;
+function growOf(i) {          // 0 → 1, 순위가 낮을수록 조금 늦게 솟음
+  const g = window.__growT;
+  if (g == null) return 1;
+  const t = Math.min(Math.max((g - i * 0.06) / 0.6, 0), 1);
+  return 1 - Math.pow(1 - t, 3);
+}
 
 async function loadJSON(path) {
   const r = await fetch(DATA + path);
@@ -465,13 +471,14 @@ function render() {
     }),
     new ColumnLayer({
       id: 'pillars', data: pillars, diskResolution: 4, angle: 45, radius: 380, extruded: true,
-      getPosition: d => [d.lon, d.lat], getElevation: d => elevOf(d.inc),
+      // window.__growT : 달력책 연출에서 기둥이 순위 순서대로 솟아오르는 진행값 (없으면 다 솟은 상태)
+      getPosition: d => [d.lon, d.lat], getElevation: (d, {index}) => elevOf(d.inc) * growOf(index),
       getFillColor: d => d.key === selKey ? RED
         : [...(PILLAR[d.level] || PILLAR['급증']), sel ? 150 : 255],
       material: {ambient: 0.55, diffuse: 0.65, shininess: 24, specularColor: [80, 120, 170]},
       pickable: true, autoHighlight: true, highlightColor: [242, 165, 26, 255],
-      transitions: {getElevation: {duration: 600}},
-      updateTriggers: {getElevation: day.date, getFillColor: [day.date, selKey]},
+      transitions: window.__growT == null ? {getElevation: {duration: 600}} : {},
+      updateTriggers: {getElevation: [day.date, window.__growT], getFillColor: [day.date, selKey]},
     }),
   ].filter(Boolean);
   if (sel && sel.kind === 'hs') {
@@ -650,7 +657,7 @@ function bindNav() {
   });
 }
 
-init().catch(err => {
+const appReady = init().catch(err => {
   const note = document.getElementById('note');
   note.textContent = location.protocol === 'file:'
     ? 'index.html 을 직접 열면 브라우저가 데이터 불러오기를 막습니다. 같은 폴더의 "지도_열기.bat" 을 더블클릭해서 여세요.'
@@ -659,5 +666,7 @@ init().catch(err => {
   console.error(err);
 });
 </script>
+<!-- ?intro=1 : 달력책 오프닝 연출 (발표 시연용). Tableau 대시보드 칸에서는 켜지지 않음 -->
+<script src="intro.js"></script>
 </body>
 </html>
