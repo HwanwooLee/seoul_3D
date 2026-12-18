@@ -354,7 +354,6 @@ function evMeta(e) {
 }
 function evBasis(e) {
   let s = `<span class="tag ok">${esc(e.basis)}</span>`;
-  if (e.overlap) s += `<span class="tag ok">급증 시각과 겹침</span>`;
   return s;
 }
 function evBlock(e, ref) {
